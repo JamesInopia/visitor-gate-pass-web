@@ -119,7 +119,7 @@ export default async function ArchivePage({
         </div>
       </form>
 
-      <div className="flex-1 overflow-x-auto bg-gray-300">
+      <div className="flex-1 overflow-x-auto rounded-lg bg-gray-300 border border-gray-300">
         <table className="w-full border-collapse text-center text-sm">
           <thead>
             <tr className="bg-gray-300">

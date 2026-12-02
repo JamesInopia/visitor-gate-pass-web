@@ -12,7 +12,7 @@ export default async function AdminLayout({
     <div className="flex h-screen flex-col">
       <Header name={profile.name} />
       <main className="min-h-0 flex-1 overflow-auto bg-gray-100 p-3">
-        <div className="flex flex-col min-h-full rounded-bg-white p-2">
+        <div className="flex flex-col min-h-full rounded-lg bg-white p-2">
           {children}
         </div>
       </main>

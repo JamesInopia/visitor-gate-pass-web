@@ -15,6 +15,9 @@ import {
 export const ROLES = ["visitor", "tenant", "admin"] as const;
 export type Role = (typeof ROLES)[number];
 
+export const ACCOUNT_STATUSES = ["active", "suspended", "banned"] as const;
+export type AccountStatus = (typeof ACCOUNT_STATUSES)[number];
+
 export const users = pgTable(
   "users",
   {
@@ -27,9 +30,17 @@ export const users = pgTable(
     email: text("email").unique(),
     contact: text("contact"),
     unitNo: text("unitNo"),
+    status: text("status", { enum: ACCOUNT_STATUSES })
+      .notNull()
+      .default("active"),
+    statusChangedAt: timestamp("statusChangedAt", { withTimezone: true }),
   },
   (t) => [
     check("users_role_check", sql`${t.role} in ('tenant','visitor','admin')`),
+    check(
+      "users_status_check",
+      sql`${t.status} in ('active', 'suspended', 'banned')`,
+    ),
   ],
 );
 

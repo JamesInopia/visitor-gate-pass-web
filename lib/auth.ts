@@ -22,14 +22,14 @@ export async function getProfile(request?: Request): Promise<Profile | null> {
     .select()
     .from(users)
     .where(eq(users.authId, authId));
-  if (linked) return linked;
+  if (linked) return linked.status === "active" ? linked : null;
 
   if (email) {
     const [byEmail] = await db
       .select()
       .from(users)
       .where(eq(users.email, email));
-    if (byEmail && !byEmail.authId) {
+    if (byEmail && !byEmail.authId && byEmail.status === "active") {
       const [updated] = await db
         .update(users)
         .set({ authId })

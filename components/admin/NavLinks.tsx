@@ -7,6 +7,7 @@ const links = [
   { href: "/admin/archive", label: "Archive" },
   { href: "/admin/scanner", label: "Scanner" },
   { href: "/admin/requests", label: "Requests" },
+  { href: "/admin/accounts", label: "Accounts" },
 ];
 
 export default function NavLinks() {

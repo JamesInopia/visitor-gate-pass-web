@@ -15,7 +15,7 @@ import { formatMinutes } from "@/lib/analytics-buckets";
 
 function StatCard({ label, value }: { label: string; value: number }) {
   return (
-    <div className="flex w-36 flex-col items-center rounded-lg border bg-white px-3 py-6 text-center">
+    <div className="flex w-36 flex-col items-center rounded-lg border bg-gray-100 px-3 py-6 text-center">
       <span className="text-3xl font-bold">
         {String(value).padStart(2, "0")}
       </span>
@@ -122,7 +122,7 @@ export default async function AnalyticsPage({
         <StatCard label="Pending Requests" value={live.pendingRequests} />
       </section>
 
-      <section className="flex flex-1 flex-col rounded-lg border bg-white p-5">
+      <section className="flex flex-1 flex-col rounded-lg border bg-gray-100 p-5">
         <header className="mb-4 flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="text-lg font-semibold">{title}</h2>
