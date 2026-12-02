@@ -39,8 +39,18 @@ export default function ProfileMenu({
       >
         <span className="font-semibold text-xl">{name}</span>
         <span className="size-11 overflow-hidden rounded-full bg-gray-300">
-          {avatarUrl && (
+          {avatarUrl ? (
             <img src={avatarUrl} alt="" className="size-full object-cover" />
+          ) : (
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden
+              className="size-full text-white"
+              fill="currentColor"
+            >
+              <circle cx="12" cy="9.5" r="4.2" />
+              <path d="M3 24c0-5 4-8.5 9-8.5s9 3.5 9 8.5z" />
+            </svg>
           )}
         </span>
       </button>
