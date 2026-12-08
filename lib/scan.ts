@@ -1,9 +1,10 @@
 import "server-only";
-import { and, desc, eq, isNull } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, desc, eq, isNull, or, sql } from "drizzle-orm";
+import { alias, type PgColumn } from "drizzle-orm/pg-core";
 import { db } from "@/db";
 import { archives, entryLog, gatePass, users, visitorRequest } from "@/db/schema";
 import type { Profile } from "@/lib/auth";
+import { TIMEZONE, todayKey } from "@/lib/dates";
 import { expiresAtOf, type Pass } from "@/lib/gatepasses";
 import { downloadIdImage } from "@/lib/storage";
 
@@ -188,6 +189,66 @@ export async function readEntryLog(limit = 100): Promise<EntryEventDto[]> {
     ];
   });
   return events.sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+}
+
+export type DayLogEventDto = {
+  id: string;
+  kind: "enter" | "exit";
+  at: string;
+  visitorName: string;
+  contact: string | null;
+  unitNo: string | null;
+  // null once the pass has expired and been archived: the code no longer exists.
+  code: string | null;
+};
+
+// Every entry and exit recorded today (building time zone), newest first, for the gate screen.
+// Passes that already expired are purged (their entry_log rows go with them), so their visit
+// is read back from `archives`. That only keeps the first entry and last exit per pass.
+export async function readTodayEntryLog(): Promise<DayLogEventDto[]> {
+  const today = todayKey();
+  const dayOf = (col: PgColumn) => sql`(${col} at time zone ${TIMEZONE})::date`;
+  const isToday = (d: Date | null): d is Date => d !== null && todayKey(d) === today;
+
+  const live = await db
+    .select({
+      entryId: entryLog.entryId,
+      dateEnter: entryLog.dateEnter,
+      dateExit: entryLog.dateExit,
+      code: gatePass.code,
+      visitorName: visitor.name,
+      contact: visitor.contact,
+      unitNo: host.unitNo,
+    })
+    .from(entryLog)
+    .innerJoin(gatePass, eq(gatePass.passId, entryLog.passId))
+    .innerJoin(visitorRequest, eq(visitorRequest.requestId, gatePass.requestId))
+    .innerJoin(visitor, eq(visitor.userId, visitorRequest.visitorId))
+    .innerJoin(host, eq(host.userId, visitorRequest.hostId))
+    .where(or(sql`${dayOf(entryLog.dateEnter)} = ${today}::date`, sql`${dayOf(entryLog.dateExit)} = ${today}::date`));
+
+  const archived = await db
+    .select()
+    .from(archives)
+    .where(or(sql`${dayOf(archives.dateEnter)} = ${today}::date`, sql`${dayOf(archives.dateExit)} = ${today}::date`));
+
+  const events: DayLogEventDto[] = [
+    ...live.flatMap((r): DayLogEventDto[] => {
+      const base = { visitorName: r.visitorName, contact: r.contact, unitNo: r.unitNo, code: r.code };
+      return [
+        ...(isToday(r.dateEnter) ? [{ ...base, id: `${r.entryId}-in`, kind: "enter" as const, at: r.dateEnter.toISOString() }] : []),
+        ...(isToday(r.dateExit) ? [{ ...base, id: `${r.entryId}-out`, kind: "exit" as const, at: r.dateExit.toISOString() }] : []),
+      ];
+    }),
+    ...archived.flatMap((r): DayLogEventDto[] => {
+      const base = { visitorName: r.visitorName ?? "Unknown visitor", contact: r.contact, unitNo: r.unitVisited, code: null };
+      return [
+        ...(isToday(r.dateEnter) ? [{ ...base, id: `a${r.logId}-in`, kind: "enter" as const, at: r.dateEnter.toISOString() }] : []),
+        ...(isToday(r.dateExit) ? [{ ...base, id: `a${r.logId}-out`, kind: "exit" as const, at: r.dateExit.toISOString() }] : []),
+      ];
+    }),
+  ];
+  return events.sort((a, b) => b.at.localeCompare(a.at));
 }
 
 export type VisitDto = {

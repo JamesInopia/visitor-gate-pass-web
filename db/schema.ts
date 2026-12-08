@@ -159,10 +159,20 @@ export const archives = pgTable(
     ),
     passId: bigint("passId", { mode: "number" }),
     hostName: text("hostName"),
+    hostId: bigint("hostId", { mode: "number" }).references(
+      () => users.userId,
+      { onDelete: "set null" },
+    ),
+    visitDate: date("visitDate", { mode: "string" }),
+    requestedAt: timestamp("requestedAt", { withTimezone: true }),
+    respondedAt: timestamp("respondedAt", { withTimezone: true }),
+    passStartsAt: timestamp("passStartsAt", { withTimezone: true }),
+    passExpiresAt: timestamp("passExpiresAt", { withTimezone: true }),
   },
   (t) => [
     uniqueIndex("archives_passid_key").on(t.passId),
     index("archives_visitor_idx").on(t.visitorId, t.dateEnter.desc()),
+    index("archives_host_idx").on(t.hostId, t.dateEnter.desc()),
   ],
 );
 
@@ -222,6 +232,8 @@ export const tenantApplication = pgTable(
       () => users.userId,
       { onDelete: "set null" },
     ),
+    // Storage path of the ID photo submitted with the application (id-images bucket).
+    idImageUrl: text("idImageUrl"),
   },
   (t) => [
     check(

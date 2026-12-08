@@ -1,40 +1,44 @@
 import { NextResponse } from "next/server";
-import * as z from "zod";
 import { getProfile } from "@/lib/auth";
 import { TenantApplicationSchema } from "@/lib/definitions";
 import { fail } from "@/lib/http";
+import { isAllowedIdImage } from "@/lib/storage";
 import { createApplication, readApplications } from "@/lib/tenant-applications";
-import { TENANT_APPLICATION_STATUSES } from "@/db/schema";
 
-const StatusFilter = z.enum(TENANT_APPLICATION_STATUSES);
+const STATUSES = ["pending", "approved", "rejected"] as const;
 
-// Visitors get their own applications (newest first). Admins get everyone's, and can
-// narrow it with ?status=pending|approved|rejected.
+// Visitors get their own applications; admins get everyone's (optionally ?status=pending).
 export async function GET(request: Request) {
   const profile = await getProfile(request);
   if (!profile) return fail(401);
   if (profile.role !== "visitor" && profile.role !== "admin") return fail(403);
 
-  const raw = new URL(request.url).searchParams.get("status");
-  let status;
-  if (raw !== null) {
-    const parsed = StatusFilter.safeParse(raw);
-    if (!parsed.success) return fail(400, "Status must be pending, approved or rejected.");
-    status = parsed.data;
-  }
-  return NextResponse.json(await readApplications(profile, status));
+  const status = new URL(request.url).searchParams.get("status");
+  const filter = STATUSES.find((s) => s === status);
+  return NextResponse.json(await readApplications(profile, filter));
 }
 
-// A visitor asks to become a tenant.
+// Visitor applies to become a tenant (multipart form: fullName, email, unitNo, idImage).
 export async function POST(request: Request) {
   const profile = await getProfile(request);
   if (!profile) return fail(401);
   if (profile.role !== "visitor") return fail(403);
 
-  const parsed = TenantApplicationSchema.safeParse(await request.json().catch(() => null));
+  const form = await request.formData().catch(() => null);
+  if (!form) return fail(400, "Send the application as a form.");
+
+  const parsed = TenantApplicationSchema.safeParse({
+    fullName: form.get("fullName"),
+    email: form.get("email"),
+    unitNo: form.get("unitNo"),
+  });
   if (!parsed.success) return fail(400, parsed.error.issues[0].message);
 
-  const result = await createApplication(profile, parsed.data);
+  const idImage = form.get("idImage");
+  if (!(idImage instanceof File) || !isAllowedIdImage(idImage))
+    return fail(400, "Upload a photo of your ID (JPG, PNG, WebP or HEIC, up to 5 MB).");
+
+  const result = await createApplication(profile, parsed.data, idImage);
   if (result.ok) return NextResponse.json(result.application, { status: 201 });
   return fail(409, result.reason);
 }

@@ -9,6 +9,7 @@ import {
   users,
   visitorRequest,
 } from "@/db/schema";
+import { expiresAtOf } from "@/lib/gatepasses";
 import { removeIdImage } from "@/lib/storage";
 import { TIMEZONE } from "./dates";
 
@@ -53,7 +54,11 @@ export async function purgeRequest(requestId: number) {
         .where(eq(entryLog.passId, row.pass.passId))
         .orderBy(asc(entryLog.dateEnter));
 
-      if (logs.length > 0) {
+      // Keep a record when the pass was used, or when it ran its course (expired
+      // on its own or was ended early) even if nobody ever scanned it, so it still
+      // shows in both users' History. A pass cancelled before it started leaves no trace.
+      const expired = expiresAtOf(row.pass) <= new Date();
+      if (logs.length > 0 || expired) {
         const exits = logs.flatMap((l) =>
           l.dateExit ? [l.dateExit.getTime()] : [],
         );
@@ -63,13 +68,19 @@ export async function purgeRequest(requestId: number) {
             visitorName: row.visitor.name,
             contact: row.visitor.contact,
             unitVisited: row.host.unitNo,
-            dateEnter: logs[0].dateEnter,
+            dateEnter: logs[0]?.dateEnter ?? null,
             dateExit: exits.length ? new Date(Math.max(...exits)) : null,
             visitPurpose: row.request.purposeOfVisit,
-            authBy: logs[0].adminName,
+            authBy: logs[0]?.adminName ?? null,
             visitorId: row.request.visitorId,
             passId: row.pass.passId,
             hostName: row.host.name,
+            hostId: row.request.hostId,
+            visitDate: row.request.visitDate,
+            requestedAt: row.request.requestedAt,
+            respondedAt: row.request.respondedAt,
+            passStartsAt: row.pass.issuedAt,
+            passExpiresAt: expiresAtOf(row.pass),
           })
           .onConflictDoNothing({ target: archives.passId });
       }
@@ -145,6 +156,8 @@ export async function listArchives({
   const dayOf = sql`(${archives.archivedAt} at time zone ${TIMEZONE})::date`;
 
   const filters: (SQL | undefined)[] = [
+    // Passes that expired without ever being scanned are kept for History only.
+    sql`${archives.dateEnter} is not null`,
     term
       ? or(
           ilike(archives.visitorName, `%${escapeLike(term)}%`),

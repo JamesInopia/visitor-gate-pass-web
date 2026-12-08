@@ -2,10 +2,11 @@ import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { db } from "@/db";
-import { gatePass, tenantApplication, users, visitorRequest, type TenantApplicationStatus } from "@/db/schema";
+import { gatePass, tenantApplication, users, visitorRequest, type Role, type TenantApplicationStatus } from "@/db/schema";
 import { purgeRequest } from "@/lib/archive";
 import type { Profile } from "@/lib/auth";
 import { expiresAtOf } from "@/lib/gatepasses";
+import { removeIdImage, saveIdImage } from "@/lib/storage";
 
 const applicant = alias(users, "applicant");
 const reviewer = alias(users, "reviewer");
@@ -19,8 +20,15 @@ export type TenantApplicationDto = {
   requestedAt: string;
   respondedAt: string | null;
   reviewNote: string | null;
+  hasIdImage: boolean;
   // Only sent to admins.
-  applicant?: { userId: number; accountEmail: string | null; contact: string | null; emailMatchesAccount: boolean };
+  applicant?: {
+    userId: number;
+    role: Role;
+    accountEmail: string | null;
+    contact: string | null;
+    emailMatchesAccount: boolean;
+  };
   reviewedBy?: string | null;
 };
 
@@ -49,10 +57,12 @@ function toDto(row: Row, viewer: Profile): TenantApplicationDto {
     requestedAt: a.requestedAt.toISOString(),
     respondedAt: a.respondedAt?.toISOString() ?? null,
     reviewNote: a.reviewNote,
+    hasIdImage: Boolean(a.idImageUrl),
   };
   if (viewer.role === "admin") {
     dto.applicant = {
       userId: row.applicant.userId,
+      role: row.applicant.role,
       accountEmail: row.applicant.email,
       contact: row.applicant.contact,
       emailMatchesAccount: (row.applicant.email ?? "").toLowerCase() === a.email.toLowerCase(),
@@ -87,19 +97,34 @@ export async function readApplication(viewer: Profile, id: number): Promise<Tena
 export type CreateInput = { fullName: string; email: string; unitNo: string };
 export type CreateResult = { ok: true; application: TenantApplicationDto } | { ok: false; reason: "already_pending" };
 
-export async function createApplication(visitorProfile: Profile, input: CreateInput): Promise<CreateResult> {
+export async function createApplication(
+  visitorProfile: Profile,
+  input: CreateInput,
+  idImage: File,
+): Promise<CreateResult> {
+  const path = await saveIdImage(visitorProfile.userId, idImage);
   try {
     const [created] = await db
       .insert(tenantApplication)
-      .values({ userId: visitorProfile.userId, ...input })
+      .values({ userId: visitorProfile.userId, ...input, idImageUrl: path })
       .returning({ id: tenantApplication.applicationId });
     const [row] = await select().where(eq(tenantApplication.applicationId, created.id));
     return { ok: true, application: toDto(row, visitorProfile) };
   } catch (e) {
+    await removeIdImage(path);
     // one_pending_application_per_user: the visitor already has one waiting.
     if (pgCode(e) === "23505") return { ok: false, reason: "already_pending" };
     throw e;
   }
+}
+
+// The stored ID photo path for an application (admin only; callers check the role).
+export async function readApplicationIdImagePath(id: number): Promise<string | null> {
+  const [row] = await db
+    .select({ path: tenantApplication.idImageUrl })
+    .from(tenantApplication)
+    .where(eq(tenantApplication.applicationId, id));
+  return row?.path ?? null;
 }
 
 export type DecisionFailure = {
